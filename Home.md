@@ -22,10 +22,10 @@ repositories {
 }
 
 dependencies {
-    implementation "maven.modrinth:camera-shake-lib:1.0.0"
+    implementation "maven.modrinth:camera-shake-lib:x.x.x"
 
     // optional: bundle inside your jar (skip this if you want users to download it separately)
-    include(implementation("maven.modrinth:camera-shake-lib:1.0.0"))
+    include(implementation("maven.modrinth:camera-shake-lib:x.x.x"))
 }
 ```
 
@@ -33,44 +33,51 @@ Add the dependency in `fabric.mod.json`
 
 ```json
 "depends": {
-    "camera-shake-lib": ">=1.0.0"
+    "camera-shake-lib": ">=x.x.x"
 }
 ```
 
 ## Parameters
 
-All shake methods share the same basic values
+All shake methods share these parameters.
 
-* `intensity` float number for shake strength. Small hits use 0.2 to 0.5. Heavy impacts use 1.0 to 2.0.
-* `duration` time in game ticks. 20 ticks equals 1 second.
-* `frequency` wobble speed. Default is 1.0f. Lower is slow rumble, higher is fast buzz.
+* `intensity` shake strength. Use 0.2 to 0.5 for small hits, 1.0 to 2.0 for big explosions.
+* `duration` length in game ticks (20 ticks = 1 second). Max is `MAX_TICKS` (1200 ticks, 60 seconds).
+* `frequency` wobble speed multiplier. Default is 1.0f. Minimum is 0.1f.
+
+The methods on `CameraShake` ignore calls if intensity or frequency is not finite (such as NaN or infinite), or if intensity or duration is zero or negative.
+
+When creating a `ShakeInstance`, passing non finite values for intensity or frequency throws an `IllegalArgumentException`. Finite frequencies below 0.1f are clamped up to 0.1f, and duration is clamped between 1 and `MAX_TICKS`.
+
+The client plays up to 64 active shakes at once and skips extra requests while full to prevent lag.
 
 ## Client Usage
 
-Call this on client side, like on weapon firing or custom hits.
+Call `CameraShake.shake(...)` on the client when an effect should play, such as weapon recoil or an impact.
 
 ```java
 import com.rijz.camerashakelib.CameraShake;
 import com.rijz.camerashakelib.ShakeInstance;
 
-// simple shake (intensity, duration in ticks)
-CameraShake.shake(0.4f, 15);
-
-// with custom frequency
+// Play a shake with a custom frequency.
 CameraShake.shake(0.6f, 25, 1.5f);
 
-// shake with frequency or endless rumble
-ShakeInstance shake = new ShakeInstance(0.8f, 30, 1.2f);
+// Reuse one instance across separate events.
+ShakeInstance impact = new ShakeInstance(0.8f, 30);
+CameraShake.shake(impact);
+// On a later impact:
+CameraShake.shake(impact);
+
 ShakeInstance rumble = new ShakeInstance(0.5f, 40).noDecay();
+CameraShake.shake(rumble);
 
-CameraShake.shake(shake);
-
-// check if camera is shaking
 boolean active = CameraShake.isShaking();
-
-// stop all shakes
 CameraShake.stopAll();
 ```
+
+By default, shakes fade out over their duration. But by calling .noDecay() you can keep the shake at full strength for the entire duration, and then it ends immediately.
+
+Calling `shake(instance)` copies the instance’s settings and the remaining ticks, so the original shake object can be reused later if you want. You can also call `instance.copy()` if you want to take a snapshot yourself. All active shakes automatically stop when the player disconnects.
 
 ## Server Usage
 
@@ -97,11 +104,18 @@ if (CameraShake.isSupported(serverPlayer)) {
 }
 ```
 
+Calling `CameraShake.stop(player)` clears all active shakes on that player.
+
 Players without the mod still get a vanilla hurt tilt so they feel the hit.
 
 ## In Game Commands
 
 Test shakes directly in game.
+
+Accepted value ranges:
+* intensity: 0.01 to 10.0
+* duration: 1 to 1200 ticks
+* frequency: 0.1 to 10.0
 
 ```
 /camerashake <intensity> <duration> [frequency]
